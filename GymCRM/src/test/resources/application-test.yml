@@ -35,3 +35,9 @@ jwt:
 
 cors:
   allowed-origins: http://localhost:3000
+
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
