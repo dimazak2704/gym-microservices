@@ -1,0 +1,64 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: gym_crm
+      MYSQL_USER: gymuser
+      MYSQL_PASSWORD: gympass
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mongodb:
+    image: mongo:7.0
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  activemq:
+    image: apache/activemq-classic:5.18.3
+    environment:
+      ACTIVEMQ_CONNECTION_USER: admin
+      ACTIVEMQ_CONNECTION_PASSWORD: admin
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/apache-activemq/bin/activemq status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  trainer-workload-service:
+    build:
+      context: ../trainer-workload-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      EUREKA_CLIENT_ENABLED: "false"
+      JWT_SECRET: integration-test-secret-key-with-at-least-sixty-four-characters-123456789
+      ACTIVEMQ_BROKER_URL: tcp://activemq:61616
+      MONGODB_URI: mongodb://mongodb:27017/workloaddb
+    depends_on:
+      activemq:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+
+  gym-crm:
+    build:
+      context: ../GymCRM
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      EUREKA_CLIENT_ENABLED: "false"
+      JWT_SECRET: integration-test-secret-key-with-at-least-sixty-four-characters-123456789
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/gym_crm
+      SPRING_DATASOURCE_USERNAME: gymuser
+      SPRING_DATASOURCE_PASSWORD: gympass
+      ACTIVEMQ_BROKER_URL: tcp://activemq:61616
+    depends_on:
+      mysql:
+        condition: service_healthy
+      activemq:
+        condition: service_healthy
