@@ -1,0 +1,87 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gym_crm}
+      MYSQL_USER: ${MYSQL_USER:-gymuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-gympass}
+    volumes:
+      - standalone-mysql-data:/var/lib/mysql
+    networks:
+      - standalone-network
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  mongodb:
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_DATABASE: ${MONGODB_DATABASE:-workloaddb}
+    volumes:
+      - standalone-mongo-data:/data/db
+    networks:
+      - standalone-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  trainer-workload-service:
+    build:
+      context: ./trainer-workload-service
+    image: gym-trainer-workload-service:local
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,standalone
+      JWT_SECRET: ${JWT_SECRET:-change-this-development-secret-to-a-unique-value-with-at-least-64-characters}
+      MONGODB_URI: mongodb://mongodb:27017/${MONGODB_DATABASE:-workloaddb}
+    ports:
+      - "${WORKLOAD_HOST_PORT:-8081}:8081"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - standalone-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 5 -O /dev/null http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  gym-crm:
+    build:
+      context: ./GymCRM
+    image: gym-crm:local
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,standalone
+      JWT_SECRET: ${JWT_SECRET:-change-this-development-secret-to-a-unique-value-with-at-least-64-characters}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-gym_crm}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-gymuser}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-gympass}
+    ports:
+      - "${GYM_CRM_HOST_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - standalone-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 5 -O /dev/null http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+networks:
+  standalone-network:
+    driver: bridge
+
+volumes:
+  standalone-mysql-data:
+  standalone-mongo-data:

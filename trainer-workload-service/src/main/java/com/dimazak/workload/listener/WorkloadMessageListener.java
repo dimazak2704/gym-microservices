@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jms.annotation.JmsListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Payload;
@@ -18,6 +19,7 @@ import java.util.UUID;
 @Component
 @Validated
 @RequiredArgsConstructor
+@ConditionalOnProperty(name = "integration.messaging.enabled", havingValue = "true", matchIfMissing = true)
 public class WorkloadMessageListener {
 
     public static final String TRAINING_QUEUE = "training.queue";
