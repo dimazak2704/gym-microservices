@@ -1,132 +1,142 @@
 services:
-
-  # ===== MySQL для gym-crm =====
   mysql:
     image: mysql:8.0
-    container_name: gym-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: rootpass
-      MYSQL_DATABASE: gym_crm
-      MYSQL_USER: gymuser
-      MYSQL_PASSWORD: gympass
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-gym_crm}
+      MYSQL_USER: ${MYSQL_USER:-gymuser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-gympass}
     ports:
-      - "3307:3306"
+      - "${MYSQL_HOST_PORT:-3307}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     networks:
       - gym-network
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD}"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 20
+      start_period: 20s
 
-  # ===== MongoDB trainer-workload-service =====
   mongodb:
     image: mongo:7.0
-    container_name: mongodb
+    environment:
+      MONGO_INITDB_DATABASE: ${MONGODB_DATABASE:-workloaddb}
     ports:
-      - "27017:27017"
+      - "${MONGODB_HOST_PORT:-27017}:27017"
     volumes:
       - mongo-data:/data/db
     networks:
       - gym-network
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 20
+      start_period: 10s
 
-  # ===== ActiveMQ (message broker) =====
   activemq:
     image: apache/activemq-classic:5.18.3
-    container_name: activemq
-    ports:
-      - "61616:61616"
-      - "8161:8161"
     environment:
-      ACTIVEMQ_CONNECTION_USER: admin
-      ACTIVEMQ_CONNECTION_PASSWORD: admin
+      ACTIVEMQ_CONNECTION_USER: ${ACTIVEMQ_USER:-admin}
+      ACTIVEMQ_CONNECTION_PASSWORD: ${ACTIVEMQ_PASSWORD:-admin}
+    ports:
+      - "${ACTIVEMQ_BROKER_HOST_PORT:-61616}:61616"
+      - "${ACTIVEMQ_CONSOLE_HOST_PORT:-8161}:8161"
     volumes:
       - activemq-data:/opt/apache-activemq/data
     networks:
       - gym-network
     healthcheck:
-      test: [ "CMD-SHELL", "/opt/apache-activemq/bin/activemq status" ]
+      test: ["CMD-SHELL", "/opt/apache-activemq/bin/activemq status"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 20
+      start_period: 20s
 
-  # ===== Eureka Server =====
   eureka-server:
     build:
       context: ./eureka-server
-    container_name: eureka-server
+    image: gym-eureka-server:local
     ports:
-      - "8761:8761"
+      - "${EUREKA_HOST_PORT:-8761}:8761"
     networks:
       - gym-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -T 5 -O /dev/null http://localhost:8761/actuator/health"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 12
+      start_period: 40s
 
-  # ===== Trainer Workload Service =====
   trainer-workload-service:
     build:
       context: ./trainer-workload-service
-    container_name: trainer-workload-service
-    ports:
-      - "8081:8081"
+    image: gym-trainer-workload-service:local
     environment:
-      EUREKA_URI: http://eureka-server:8761/eureka/
-      JWT_SECRET: a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8
       SPRING_PROFILES_ACTIVE: docker
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET:-change-this-development-secret-to-a-unique-value-with-at-least-64-characters}
       ACTIVEMQ_BROKER_URL: tcp://activemq:61616
-      MONGODB_URI: mongodb://mongodb:27017/workloaddb
+      ACTIVEMQ_USER: ${ACTIVEMQ_USER:-admin}
+      ACTIVEMQ_PASSWORD: ${ACTIVEMQ_PASSWORD:-admin}
+      MONGODB_URI: mongodb://mongodb:27017/${MONGODB_DATABASE:-workloaddb}
+    ports:
+      - "${WORKLOAD_HOST_PORT:-8081}:8081"
     depends_on:
-      eureka-server:
+      mongodb:
         condition: service_healthy
       activemq:
         condition: service_healthy
-      mongodb:
+      eureka-server:
         condition: service_healthy
     networks:
       - gym-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 5 -O /dev/null http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
 
-  # ===== Gym CRM (моноліт) =====
   gym-crm:
     build:
       context: ./GymCRM
-    container_name: gym-crm
-    ports:
-      - "8080:8080"
+    image: gym-crm:local
     environment:
-      EUREKA_URI: http://eureka-server:8761/eureka/
-      JWT_SECRET: a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/gym_crm
-      SPRING_DATASOURCE_USERNAME: gymuser
-      SPRING_DATASOURCE_PASSWORD: gympass
       SPRING_PROFILES_ACTIVE: docker
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      JWT_SECRET: ${JWT_SECRET:-change-this-development-secret-to-a-unique-value-with-at-least-64-characters}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-gym_crm}
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-gymuser}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-gympass}
       ACTIVEMQ_BROKER_URL: tcp://activemq:61616
+      ACTIVEMQ_USER: ${ACTIVEMQ_USER:-admin}
+      ACTIVEMQ_PASSWORD: ${ACTIVEMQ_PASSWORD:-admin}
+    ports:
+      - "${GYM_CRM_HOST_PORT:-8080}:8080"
     depends_on:
       mysql:
         condition: service_healthy
-      eureka-server:
-        condition: service_healthy
       activemq:
+        condition: service_healthy
+      eureka-server:
         condition: service_healthy
     networks:
       - gym-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 5 -O /dev/null http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
 
-# Спільна мережа для всіх контейнерів
 networks:
   gym-network:
     driver: bridge
 
-# Volume для збереження даних
 volumes:
   mysql-data:
-  activemq-data:
   mongo-data:
+  activemq-data:

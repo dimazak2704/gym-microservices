@@ -6,6 +6,7 @@ import com.dimazak.gym.model.Training;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jms.core.JmsTemplate;
 import org.springframework.stereotype.Component;
 
@@ -16,6 +17,9 @@ public class WorkloadGateway {
     private static final String TX_HEADER = "transactionId";
 
     private final JmsTemplate jmsTemplate;
+
+    @Value("${integration.messaging.enabled:true}")
+    private boolean messagingEnabled = true;
 
     public WorkloadGateway(JmsTemplate jmsTemplate) {
         this.jmsTemplate = jmsTemplate;
@@ -30,6 +34,11 @@ public class WorkloadGateway {
     }
 
     private void send(WorkloadRequest request) {
+        if (!messagingEnabled) {
+            log.info("Workload messaging is disabled for trainer '{}'", request.trainerUsername());
+            return;
+        }
+
         String txId = MDC.get(TX_HEADER);
         log.info("Sending workload message to queue '{}': trainer='{}', action={}, txId={}",
                 JmsQueues.TRAINING_QUEUE, request.trainerUsername(),

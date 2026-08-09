@@ -1,0 +1,12 @@
+eureka:
+  client:
+    enabled: false
+
+integration:
+  messaging:
+    enabled: false
+
+management:
+  health:
+    jms:
+      enabled: false
